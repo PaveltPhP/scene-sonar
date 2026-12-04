@@ -1,6 +1,6 @@
 {
   "name": "com.paveltphp.scenesonar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "SceneSonar",
   "description": "Geometry telemetry for AI agents: per-frame penetration, gaps and contacts in a Unity scene, as an event stream plus point clouds. Answers WHERE and WHEN, not how it looks.",
   "unity": "2022.3",
