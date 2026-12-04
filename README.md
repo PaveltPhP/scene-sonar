@@ -38,7 +38,7 @@ Unity package (UPM):
 
 ```
 # OpenUPM (recommended)
-openupm add com.scenesonar
+openupm add com.paveltphp.scenesonar
 
 # or git URL in Package Manager
 https://github.com/PaveltPhP/scene-sonar.git?path=/unity

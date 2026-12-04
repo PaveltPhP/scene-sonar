@@ -1,9 +1,9 @@
 # Quickstart (manual, without MCP)
 
-1. Install the package: `openupm add com.scenesonar`, or add to `Packages/manifest.json`:
+1. Install the package: `openupm add com.paveltphp.scenesonar`, or add to `Packages/manifest.json`:
 
 ```json
-"com.scenesonar": "https://github.com/PaveltPhP/scene-sonar.git?path=/unity"
+"com.paveltphp.scenesonar": "https://github.com/PaveltPhP/scene-sonar.git?path=/unity"
 ```
 
 2. Close the Unity editor.
