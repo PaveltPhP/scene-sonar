@@ -1,5 +1,9 @@
 # SceneSonar
 
+[![PyPI](https://img.shields.io/pypi/v/scenesonar-mcp)](https://pypi.org/project/scenesonar-mcp/)
+[![GitHub release](https://img.shields.io/github/v/release/PaveltPhP/scene-sonar)](https://github.com/PaveltPhP/scene-sonar/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **Geometry telemetry for AI agents working in a Unity scene.**
 
 SceneSonar measures, per frame, where one mesh is relative to another: penetration depth,
