@@ -14,9 +14,10 @@ pip install scenesonar-mcp
 ```
 
 Unity needs the package `com.paveltphp.scenesonar` (see the repository README).
-Blender needs the `blender/` folder from the repository checkout: the server looks for
-`<repo>/blender`, or `SCENESONAR_BLENDER_DIR`. Live mode additionally needs the
-*MCP for Blender* add-on running on `127.0.0.1:9876`.
+Blender is included in the package: the server finds `scenesonar_blender.py` next to its
+own modules (`sonar_config` prints the exact path). Live mode additionally needs the
+*MCP for Blender* add-on answering on `127.0.0.1:9876`; headless mode needs only
+`blender.exe` (`blenderPath`).
 
 ## Configure
 

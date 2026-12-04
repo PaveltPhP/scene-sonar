@@ -25,7 +25,7 @@ probes   ─┘
 
 | mode | when | how |
 |---|---|---|
-| **headless** | a saved `.blend`, reproducible runs, fastest | `blender -b scene.blend --python blender/scenesonar_blender.py` |
+| **headless** | a saved `.blend`, reproducible runs, fastest | `blender -b scene.blend --python mcp/scenesonar_blender.py` |
 | **live** | the scene you are working on, unsaved state | MCP tool `sonar_blender(live=True)`; the run is sliced into chunks of N frames, so Blender's UI stays responsive between slices |
 
 Both produce identical numbers (checked: 24 frames, same motion — 20.94 mm, 144 events
@@ -52,14 +52,14 @@ $spec | Set-Content I:/runs/spec.json -Encoding utf8
 $env:SCENESONAR_SPEC = "I:/runs/spec.json"
 & "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" `
   --background "D:/models/MIA_v156_weights.blend" `
-  --python "D:/repos/scene-sonar/blender/scenesonar_blender.py"
+  --python "D:/repos/scene-sonar/mcp/scenesonar_blender.py"
 ```
 
 Inspect a scene without running anything:
 
 ```powershell
 $env:SCENESONAR_REPORT = "I:/runs/scene.json"
-& blender.exe --background scene.blend --python blender/scenesonar_blender.py -- --report
+& blender.exe --background scene.blend --python mcp/scenesonar_blender.py -- --report
 ```
 
 The report lists objects, vertex/triangle counts, per-material triangle counts (use

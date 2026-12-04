@@ -44,7 +44,7 @@ python -X utf8 mcp/scenesonar_clip.py gif --dir D:/runs/run1
 
 # Blender (manual, without MCP)
 
-1. Write a spec file (see `blender/README.md` for every key):
+1. Write a spec file (see `docs/BLENDER.md` for every key):
 
 ```json
 {
@@ -66,7 +66,7 @@ python -X utf8 mcp/scenesonar_clip.py gif --dir D:/runs/run1
 $env:SCENESONAR_SPEC = "D:/runs/bl1/spec.json"
 & "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" `
   --background "D:/models/scene.blend" `
-  --python "D:/repos/scene-sonar/blender/scenesonar_blender.py"
+  --python "D:/repos/scene-sonar/mcp/scenesonar_blender.py"
 ```
 
 3. Read the result with the same scripts as Unity:

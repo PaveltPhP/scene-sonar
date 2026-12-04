@@ -132,7 +132,7 @@ counts (useful to pick `skip`), armatures, frame range and actions.
 Live mode needs the *MCP for Blender* add-on (`BlenderMCP`, socket `127.0.0.1:9876`);
 headless needs only `blender.exe`. Both modes give identical numbers on the same
 frames. Details, spec fields and the Blender-specific pitfalls:
-[`blender/README.md`](blender/README.md).
+[`docs/BLENDER.md`](docs/BLENDER.md).
 
 ## Output format
 

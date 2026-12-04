@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scenesonar-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "SceneSonar MCP - geometry telemetry for AI agents in Unity and Blender"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -21,4 +21,5 @@ scenesonar-mcp = "scenesonar_server:main"
 
 [tool.setuptools]
 py-modules = ["scenesonar_server", "scenesonar_core", "scenesonar_miasight",
-              "scenesonar_view", "scenesonar_clip", "scenesonar_labeltext"]
+              "scenesonar_view", "scenesonar_clip", "scenesonar_labeltext",
+              "scenesonar_blender", "scenesonar_link", "scenesonar_daemon"]

@@ -13,7 +13,7 @@ from mcp.server.mcpserver import MCPServer
 
 srv = MCPServer(
     "scenesonar",
-    version="0.2.0",
+    version="0.2.1",
     instructions=(
         "Geometry telemetry for a 3D scene (Unity or Blender): per-frame penetration, gaps "
         "and contacts between a body and everything around it. Returns numbers, an event "

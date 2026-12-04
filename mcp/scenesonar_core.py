@@ -24,15 +24,26 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
 EXECUTE = "SceneSonar.Editor.SonarRun.Run"
-# Blender adapter lives in the repository checkout: <repo>/blender.
+# Blender adapter. Sourced from the repository checkout (<repo>/blender) or,
+# for a pip install, from the installed modules next to this file.
 BLENDER_DIR = os.environ.get("SCENESONAR_BLENDER_DIR") or os.path.normpath(
     os.path.join(HERE, "..", "blender"))
+
+
+def _blender_script():
+    """Path to scenesonar_blender.py: repo checkout first, then the installed module."""
+    for d in (BLENDER_DIR, HERE):
+        p = os.path.join(d, "scenesonar_blender.py")
+        if os.path.exists(p):
+            return p
+    return ""
 
 try:
     import scenesonar_link as bl          # BlenderMCP addon socket, 127.0.0.1:9876
 except Exception:                          # everything else keeps working without Blender
     try:
         sys.path.insert(0, BLENDER_DIR)
+        sys.path.insert(0, HERE)
         import scenesonar_link as bl
     except Exception:
         bl = None
@@ -338,26 +349,27 @@ def t_list(args):
 
 # ---------------------------------------------------------------- Blender
 
-def _blender_ready():
-    """The Blender adapter is a repository file, not part of the wheel."""
-    p = os.path.join(BLENDER_DIR, "scenesonar_blender.py")
-    if os.path.exists(p):
+def _blender_missing():
+    """Empty string when the adapter is usable, otherwise the error text."""
+    if _blender_script():
         return ""
-    return ("Blender adapter not found: %s. Run from the repository checkout, or set "
-            "SCENESONAR_BLENDER_DIR to its blender/ folder" % p)
+    return ("Blender adapter not found (looked in %s and %s). Install the package with "
+            "Blender support, or set SCENESONAR_BLENDER_DIR to the blender/ folder of the "
+            "repository" % (BLENDER_DIR, HERE))
 
 
 def _blender_code(expr):
     """Code executed inside the running Blender through the addon socket."""
+    d = os.path.dirname(_blender_script()) or BLENDER_DIR
     return ("import sys\n"
             "sys.path.insert(0, r'%s')\n"
             "import scenesonar_blender as B\n"
-            "%s\n") % (BLENDER_DIR, expr)
+            "%s\n") % (d, expr)
 
 
 def t_blender_scene(args):
     """What the Blender scene has: body candidates, probes, materials, frames."""
-    miss = _blender_ready()
+    miss = _blender_missing()
     if miss:
         return {"ok": False, "error": miss}
     live = args.get("live", True)
@@ -384,7 +396,7 @@ def t_blender_scene(args):
     env["SCENESONAR_REPORT"] = rep_path
     env["PYTHONIOENCODING"] = "utf-8"
     cmd = [exe, "--background", blend, "--python",
-           os.path.join(BLENDER_DIR, "scenesonar_blender.py"), "--", "--report"]
+           _blender_script(), "--", "--report"]
     r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=900,
                        encoding="utf-8", errors="replace", creationflags=0x08000000)
     rep = _json(rep_path)
@@ -401,7 +413,7 @@ def t_blender_scene(args):
 
 def t_blender(args):
     """Start a Blender run: live (open Blender, sliced) or headless (.blend file)."""
-    miss = _blender_ready()
+    miss = _blender_missing()
     if miss:
         return {"ok": False, "error": miss}
     tag = (args.get("tag") or "").strip() or time.strftime("bl_%Y%m%d_%H%M%S")
@@ -442,13 +454,12 @@ def t_blender(args):
     env["SCENESONAR_SPEC"] = spec_path
     env["PYTHONIOENCODING"] = "utf-8"
     if live:
-        cmd = [PY, "-X", "utf8", os.path.join(BLENDER_DIR, "scenesonar_daemon.py"),
+        cmd = [PY, "-X", "utf8", os.path.join(os.path.dirname(_blender_script()), "scenesonar_daemon.py"),
                "--dir", d, "--budget", str(int(args.get("chunk_frames", 10)))]
     else:
-        cmd = [exe, "--background", blend, "--python",
-               os.path.join(BLENDER_DIR, "scenesonar_blender.py")]
+        cmd = [exe, "--background", blend, "--python", _blender_script()]
     log = open(os.path.join(d, "sonar.log"), "wb")
-    p = subprocess.Popen(cmd, env=env, cwd=BLENDER_DIR, stdout=log,
+    p = subprocess.Popen(cmd, env=env, cwd=os.path.dirname(_blender_script()) or None, stdout=log,
                          stderr=subprocess.STDOUT,
                          creationflags=0x00000008 | 0x00000200)   # DETACHED | NEW_GROUP
     info = {"tag": tag, "dir": d, "pid": p.pid, "engine": "blender",
@@ -467,7 +478,7 @@ def t_blender(args):
 
 def t_config(args):
     return {"ok": True, "projectPath": PROJECT, "unityPath": UNITY,
-            "blenderPath": _blender_exe(), "outRoot": OUTROOT,
+            "blenderPath": _blender_exe(), "blenderScript": _blender_script(), "outRoot": OUTROOT,
             "blenderLive": bool(bl is not None and bl.ping()),
             "config_file": os.path.expanduser("~/.scenesonar/config.json")}
 
