@@ -1,0 +1,10 @@
+{
+  "mcp": {
+    "servers": {
+      "scenesonar": {
+        "type": "local",
+        "command": ["scenesonar-mcp"]
+      }
+    }
+  }
+}
