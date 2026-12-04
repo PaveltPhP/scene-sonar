@@ -6,9 +6,10 @@
 //   • emits enter/exit events with hysteresis (in >2 mm, out <0.5 mm);
 //   • writes a point cloud (body + garment with depth) for offline rendering.
 //
-// Deep points (farther than 20 mm from the surface) are resolved by a 3-ray parity
-// test, so penetration depth is NOT capped — a leg 70 mm inside a skirt is reported
-// as 70 mm, not as "unreliable".
+// Deep points (farther than 20 mm from the surface) are resolved by a 6-ray
+// first-hit orientation test, so penetration depth is NOT capped — a leg 70 mm
+// inside a skirt is reported as 70 mm, not as "unreliable". Parity counting is not
+// used: bodies assembled from separate open shells (legs, arms, head) break it.
 //
 // Attach at runtime; the editor entry point SceneSonar.Editor.SonarRun launches it
 // in Play Mode (works in -batchmode).
@@ -349,7 +350,7 @@ namespace SceneSonar
 
                     if (depth > 0.003f && ud > NearLimit)
                     {
-                        if (grid.Inside3(p)) { depth = ud; _deepHits++; }
+                        if (grid.Inside6(p)) { depth = ud; _deepHits++; }
                         else { depth = 0f; _farHits++; }
                     }
 
@@ -380,7 +381,10 @@ namespace SceneSonar
                     else if (!insideNow && wasInside) Emit("exit", part, i, p, depth, t);
                     _prev[key] = insideNow ? -Mathf.Max(depth, 1e-5f) : Mathf.Max(depth, 1e-5f);
 
-                    if (needleTest && i % 997 == 0 && depth < 0.001f) Needle(grid, cp, nn);
+                    // Self-check only where the garment is actually near the body:
+                // 12 mm inward from a point 80 mm away can land in a neighbouring
+                // crease and fail even though the detector is right.
+                if (needleTest && i % 997 == 0 && depth < 0.001f && ud < 0.020f) Needle(grid, cp, nn);
                 }
             }
             _total = total;
@@ -425,7 +429,7 @@ namespace SceneSonar
                 float want = wants[k];
                 Vector3 inside = cp - n * want;
                 if (!grid.Nearest(inside, out Vector3 c2, out Vector3 n2, out float ud2)) continue;
-                bool isIn = grid.Inside3(inside);
+                bool isIn = grid.Inside6(inside);
                 bool ok = isIn && Mathf.Abs(ud2 - want) <= want * 0.35f + 0.004f;
                 _needleTry++;
                 if (ok) _needleHit++;
@@ -696,7 +700,7 @@ namespace SceneSonar
                 float bw0 = 0, bw1 = 0, bw2 = 0;
                 Vector3 bestCp = Vector3.zero;
 
-                for (int ring = 0; ring <= 3 && bestTri < 0; ring++)
+                for (int ring = 0; ring <= 12; ring++)
                 {
                     int x0 = Mathf.Max(0, cx - ring), x1 = Mathf.Min(_nx - 1, cx + ring);
                     int y0 = Mathf.Max(0, cy - ring), y1 = Mathf.Min(_ny - 1, cy + ring);
@@ -720,6 +724,14 @@ namespace SceneSonar
                                 }
                             }
                         }
+
+                    // Guaranteed nearest: anything outside the searched cube is at
+                    // least `rad` away, so a closer hit is globally minimal.
+                    float rad = ring * _cell;
+                    if (bestTri >= 0 && best <= rad * rad) break;
+                    bool covered = (cx - ring <= 0 && cy - ring <= 0 && cz - ring <= 0 &&
+                                    cx + ring >= _nx - 1 && cy + ring >= _ny - 1 && cz + ring >= _nz - 1);
+                    if (covered) break;
                 }
 
                 if (bestTri < 0) return false;
@@ -732,6 +744,82 @@ namespace SceneSonar
                 LastBone = (_bodyDom != null && _i0[bestTri] >= 0 && _i0[bestTri] < _bodyDom.Length &&
                             _bodyDom[_i0[bestTri]] != null) ? _bodyDom[_i0[bestTri]] : "?";
                 return true;
+            }
+
+            /// <summary>Inside test that does not require a watertight mesh: six rays,
+            /// look at the orientation of the FIRST hit (front face = outside, back
+            /// face = inside), majority vote. A body built from separate open shells
+            /// breaks parity counting, but first-hit orientation still works.</summary>
+            public bool Inside6(Vector3 p)
+            {
+                int inside = 0, total = 0;
+                for (int axis = 0; axis < 3; axis++)
+                    for (int s = 0; s < 2; s++)
+                    {
+                        bool inSide;
+                        if (FirstHit(p, axis, s == 0 ? 1 : -1, out inSide)) { total++; if (inSide) inside++; }
+                    }
+                return total > 0 && inside * 2 > total;
+            }
+
+            bool FirstHit(Vector3 p, int axis, int sgn, out bool inSide)
+            {
+                inSide = false;
+                Vector3 dir = axis == 0 ? Vector3.right : (axis == 1 ? Vector3.up : Vector3.forward);
+                dir *= sgn;
+                _stamp++;
+
+                int cx = Mathf.Clamp(Mathf.FloorToInt((p.x - _org.x) / _cell), 0, _nx - 1);
+                int cy = Mathf.Clamp(Mathf.FloorToInt((p.y - _org.y) / _cell), 0, _ny - 1);
+                int cz = Mathf.Clamp(Mathf.FloorToInt((p.z - _org.z) / _cell), 0, _nz - 1);
+
+                int from = axis == 0 ? cx : (axis == 1 ? cy : cz);
+                int lim = axis == 0 ? _nx : (axis == 1 ? _ny : _nz);
+                float bestT = float.MaxValue;
+                bool bestIn = false, found = false;
+
+                for (int k = from; sgn > 0 ? k < lim : k >= 0; k += sgn)
+                {
+                    int cell = axis == 0 ? Idx(k, cy, cz) : (axis == 1 ? Idx(cx, k, cz) : Idx(cx, cy, k));
+                    int s0 = _starts[cell], s1 = _starts[cell + 1];
+                    for (int s = s0; s < s1; s++)
+                    {
+                        int t = _items[s];
+                        if (_seen[t] == _stamp) continue;
+                        _seen[t] = _stamp;
+                        if (_skip[t]) continue;
+                        if (RayTriT(p, dir, _a[t], _b[t], _c[t], out float hit))
+                        {
+                            if (hit < bestT)
+                            {
+                                bestT = hit;
+                                Vector3 nn = Vector3.Cross(_b[t] - _a[t], _c[t] - _a[t]);
+                                bestIn = Vector3.Dot(dir, nn) > 0f;
+                                found = true;
+                            }
+                        }
+                    }
+                    if (found && bestT <= (Mathf.Abs(k - from) * _cell)) break;
+                }
+                inSide = bestIn;
+                return found;
+            }
+
+            static bool RayTriT(Vector3 o, Vector3 dir, Vector3 a, Vector3 b, Vector3 c, out float hit)
+            {
+                hit = 0f;
+                Vector3 e1 = b - a, e2 = c - a, pv = Vector3.Cross(dir, e2);
+                float det = Vector3.Dot(e1, pv);
+                if (Mathf.Abs(det) < 1e-12f) return false;
+                float inv = 1f / det;
+                Vector3 tv = o - a;
+                float u = Vector3.Dot(tv, pv) * inv;
+                if (u < 0f || u > 1f) return false;
+                Vector3 qv = Vector3.Cross(tv, e1);
+                float v = Vector3.Dot(dir, qv) * inv;
+                if (v < 0f || u + v > 1f) return false;
+                hit = Vector3.Dot(e2, qv) * inv;
+                return hit > 1e-5f;
             }
 
             public bool Inside3(Vector3 p)

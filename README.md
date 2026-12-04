@@ -121,16 +121,23 @@ Classes in the point cloud: `0` body, `1` measured meshes, `2` environment, `3` 
 - the body is baked (`BakeMesh`) and put into a flat CSR triangle grid (20 mm cells);
 - every vertex of every nearby renderer is queried for the nearest surface point and sign;
 - `enter` fires above 2 mm, `exit` below 0.5 mm (hysteresis, no chatter);
-- points farther than 20 mm from the surface are resolved by a **3-ray parity test**, so
-  deep penetration is reported as-is (a leg 72 mm inside a skirt is 72 mm, not "unreliable");
+- points farther than 20 mm from the surface are resolved by a **6-ray first-hit orientation
+  test** (front face = outside, back face = inside), so deep penetration is reported as-is
+  (a leg 72 mm inside a skirt is 72 mm, not "unreliable"). Parity counting is not used:
+  bodies assembled from separate open shells break it;
+- the nearest triangle search expands until it is provably the closest one (an early
+  "first non-empty cell" stop can return a far triangle from a neighbouring body part);
 - a self-test places probe points 12 mm and 45 mm inside the body and checks that they are
-  seen; if the rates drop, the tool is lying and must not be trusted.
+  seen; it only probes garment vertices within 20 mm of the surface (a point 80 mm away can
+  legitimately probe into a neighbouring crease). 12 mm is the acceptance criterion (≥95 %),
+  45 mm is informational and lower on thin limbs by design.
 
 ## Limits
 
 - measures geometry, not appearance;
-- needs a watertight-ish body mesh; internal shells (eyes, mouth cavity, hidden body dummies)
-  must be excluded via `skip` — otherwise they produce false positives;
+- needs the body mesh to enclose its volume; internal shells (eyes, mouth cavity, hidden body
+  dummies) should be excluded via `skip` — they add noise to the nearest-surface query. The
+  inside test itself no longer needs a watertight mesh;
 - by default every renderer near the body is measured; narrow it with `parts="Dress"`
   (substring match on renderer or material names) to keep piercings, eyelashes and
   accessories out of the report;
