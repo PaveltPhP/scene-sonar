@@ -1,6 +1,7 @@
 # scenesonar-mcp
 
-MCP server for **SceneSonar** — geometry telemetry for AI agents working in a Unity scene.
+MCP server for **SceneSonar** - geometry telemetry for AI agents working in a Unity or
+Blender scene.
 
 It measures, per frame, where one mesh is relative to another (penetration depth, gaps,
 contacts) and returns counts, an event stream and point-cloud images. This is touch, not
@@ -12,7 +13,10 @@ sight: it answers *where* and *when*, not *how it looks*.
 pip install scenesonar-mcp
 ```
 
-Requires the Unity package `com.scenesonar` (see the repository README).
+Unity needs the package `com.paveltphp.scenesonar` (see the repository README).
+Blender needs the `blender/` folder from the repository checkout: the server looks for
+`<repo>/blender`, or `SCENESONAR_BLENDER_DIR`. Live mode additionally needs the
+*MCP for Blender* add-on running on `127.0.0.1:9876`.
 
 ## Configure
 
@@ -22,11 +26,13 @@ Requires the Unity package `com.scenesonar` (see the repository README).
 {
   "projectPath": "D:/MyGame",
   "unityPath": "C:/Program Files/Unity/Hub/Editor/6000.0.0f1/Editor/Unity.exe",
+  "blenderPath": "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe",
   "outRoot": "D:/SceneSonarRuns"
 }
 ```
 
-Environment overrides: `SCENESONAR_PROJECT`, `SCENESONAR_UNITY`, `SCENESONAR_OUTROOT`.
+Environment overrides: `SCENESONAR_PROJECT`, `SCENESONAR_UNITY`, `SCENESONAR_BLENDER`,
+`SCENESONAR_OUTROOT`, `SCENESONAR_BLENDER_DIR`.
 
 ## Add to an agent
 
@@ -42,13 +48,23 @@ Environment overrides: `SCENESONAR_PROJECT`, `SCENESONAR_UNITY`, `SCENESONAR_OUT
 
 ## Tools
 
-- `sonar_start` — launch a run (Unity in batch mode; the editor must be closed);
-- `sonar_status` — running / done / failed, sample count, log tail;
-- `sonar_report` — max penetration, event counts, detector self-test, worst points, timeline;
-- `sonar_events` — when a vertex entered or left another mesh;
-- `sonar_view` / `sonar_slice` — point-cloud images and cross-sections;
-- `sonar_clip` — GIF, render-vs-sonar pair, or worst frames;
+Unity:
+
+- `sonar_start` - launch a run (Unity in batch mode; the editor must be closed);
+- `sonar_status` - running / done / failed, sample count, log tail;
+- `sonar_report` - max penetration, event counts, detector self-test, worst points, timeline;
+- `sonar_events` - when a vertex entered or left another mesh;
+- `sonar_view` / `sonar_slice` - point-cloud images and cross-sections;
+- `sonar_clip` - GIF, render-vs-sonar pair, or worst frames;
 - `sonar_list` / `sonar_config`.
+
+Blender:
+
+- `sonar_blender_scene` - objects, triangle and per-material counts, armatures, actions;
+- `sonar_blender` - start a run: headless (`blend=path`) or live (`live=True`, sliced so
+  the UI stays responsive), with `motion="bone:degrees:Hz"` or an `action`.
+
+The reporting tools above are shared: a Blender run is read exactly like a Unity run.
 
 ## License
 

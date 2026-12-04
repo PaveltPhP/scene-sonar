@@ -13,12 +13,13 @@ from mcp.server.mcpserver import MCPServer
 
 srv = MCPServer(
     "scenesonar",
-    version="0.1.0",
+    version="0.2.0",
     instructions=(
-        "Geometry telemetry for a Unity scene: per-frame penetration, gaps and contacts "
-        "between a body and everything around it. Returns numbers, an event stream and "
-        "point-cloud images. This is touch, not sight: it answers WHERE and WHEN, not how "
-        "it looks. Start with sonar_start, poll sonar_status, then sonar_report."
+        "Geometry telemetry for a 3D scene (Unity or Blender): per-frame penetration, gaps "
+        "and contacts between a body and everything around it. Returns numbers, an event "
+        "stream and point-cloud images. This is touch, not sight: it answers WHERE and WHEN, "
+        "not how it looks. Unity: sonar_start -> sonar_status -> sonar_report. Blender: "
+        "sonar_blender_scene (find objects) -> sonar_blender -> sonar_status -> sonar_report."
     ),
 )
 
@@ -75,6 +76,34 @@ def sonar_clip(run: str, mode: str = "gif", fps: int = 10, sample: int = 1,
 @srv.tool(description="List runs with state and max penetration.")
 def sonar_list() -> dict:
     return core.t_list({})
+
+
+@srv.tool(description="Blender: measure per frame how deep a mesh (cloth, hair, props) sits "
+                      "inside the body. Writes the same run files as Unity, so sonar_status / "
+                      "sonar_report / sonar_events / sonar_view / sonar_slice work unchanged. "
+                      "live=True runs inside the open Blender in slices (UI stays responsive); "
+                      "blend=path makes a headless run. Call sonar_blender_scene first to learn "
+                      "object names. Checks detector self-test: detector.rate must be >=95 %.")
+def sonar_blender(tag: str = "", blend: str = "", live: bool = False,
+                  body: str = "", probes: str = "", frames: str = "", every: int = 1,
+                  fps: int = 24, motion: str = "", action: str = "", skip: str = "",
+                  skip_obj: str = "", capture: bool = False, cap_every: int = 3,
+                  needle: bool = True, enter_mm: float = 2.0, exit_mm: float = 0.5,
+                  body_stride: int = 2, chunk_frames: int = 10) -> dict:
+    return core.t_blender({"tag": tag, "blend": blend, "live": live, "body": body,
+                           "probes": probes, "frames": frames, "every": every,
+                           "fps": fps, "motion": motion, "action": action, "skip": skip,
+                           "skip_obj": skip_obj, "capture": capture,
+                           "cap_every": cap_every, "needle": needle,
+                           "enter_mm": enter_mm, "exit_mm": exit_mm,
+                           "body_stride": body_stride, "chunk_frames": chunk_frames})
+
+
+@srv.tool(description="Blender scene contents: objects, vertices/triangles, materials with "
+                      "triangle counts (use them to choose skip), armatures, frame range, "
+                      "actions. Works on the open Blender (live) or on a .blend file.")
+def sonar_blender_scene(blend: str = "", live: bool = True) -> dict:
+    return core.t_blender_scene({"blend": blend, "live": live})
 
 
 @srv.tool(description="Show the resolved configuration (project, Unity path, output root).")

@@ -61,8 +61,15 @@ def render(pts, angle=0.0, px_per_m=560, pad=0.03, bg=(16, 18, 23), mark=None,
     if bounds is not None:
         x0, x1, y0, y1 = bounds
     else:
-        x0, x1 = float(x.min()), float(x.max())
-        y0, y1 = float(y.min()), float(y.max())
+        # Frame the figure (body + probes), not the floor/furniture: a wide floor
+        # grid otherwise takes half of the image and the figure becomes tiny.
+        fig = (cls == 0) | (cls == 1)
+        if bool(fig.any()) and len(x) > 8:
+            x0, x1 = float(x[fig].min()), float(x[fig].max())
+            y0, y1 = float(y[fig].min()), float(y[fig].max())
+        else:
+            x0, x1 = float(x.min()), float(x.max())
+            y0, y1 = float(y.min()), float(y.max())
     W = max(32, int((x1 - x0 + 2 * pad) * px_per_m))
     H = max(32, int((y1 - y0 + 2 * pad) * px_per_m))
     img = Image.new("RGB", (W, H), bg)
@@ -149,7 +156,13 @@ def main():
                 p = p[(p["y"] >= cy[0]) & (p["y"] <= cy[1])]
             allp.append(p)
         xs, ys, _ = project(np.concatenate(allp), a.angle)
-        bounds = (float(xs.min()), float(xs.max()), float(ys.min()), float(ys.max()))
+        # strip frame is the figure only: floor/environment stay out of the bounds
+        figmask = np.concatenate([p["c"] <= 1 for p in allp])
+        if bool(figmask.any()):
+            bounds = (float(xs[figmask].min()), float(xs[figmask].max()),
+                      float(ys[figmask].min()), float(ys[figmask].max()))
+        else:
+            bounds = (float(xs.min()), float(xs.max()), float(ys.min()), float(ys.max()))
         for n, p in zip(nums, allp):
             imgs.append(render(p, a.angle, px_per_m=ppm, bounds=bounds, title="sample %d" % n))
         gap = 8

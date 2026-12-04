@@ -41,3 +41,40 @@ python -X utf8 mcp/scenesonar_clip.py gif --dir D:/runs/run1
 
 `Tools → SceneSonar → Run in Play Mode` does the same with the active scene and writes to
 `<project>/SceneSonarOutput/<timestamp>`.
+
+# Blender (manual, without MCP)
+
+1. Write a spec file (see `blender/README.md` for every key):
+
+```json
+{
+  "out": "D:/runs/bl1",
+  "body": "Body",
+  "probes": "",
+  "frames": "1-48",
+  "fps": 24,
+  "motion": "l_thigh:25:0.5",
+  "skip": "",
+  "skip_obj": "",
+  "needle": true
+}
+```
+
+2. Run it headless, or inside the open Blender:
+
+```powershell
+$env:SCENESONAR_SPEC = "D:/runs/bl1/spec.json"
+& "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" `
+  --background "D:/models/scene.blend" `
+  --python "D:/repos/scene-sonar/blender/scenesonar_blender.py"
+```
+
+3. Read the result with the same scripts as Unity:
+
+```powershell
+python -X utf8 mcp/scenesonar_view.py --dir D:/runs/bl1 --frame 13 --sheet
+python -X utf8 mcp/scenesonar_miasight.py --dir D:/runs/bl1 --frame 13 --auto
+```
+
+Check `summary.json`: `needle.rate` must be ≥ 95 %, otherwise the detector is being lied
+to by the surface (usually a skipped submesh leaving a hole).

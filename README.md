@@ -4,7 +4,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/PaveltPhP/scene-sonar)](https://github.com/PaveltPhP/scene-sonar/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Geometry telemetry for AI agents working in a Unity scene.**
+**Geometry telemetry for AI agents working in a Unity or Blender scene.**
 
 SceneSonar measures, per frame, where one mesh is relative to another: penetration depth,
 gaps, contacts. It then hands the result to an agent in a form it can actually read —
@@ -103,6 +103,37 @@ sonar_view   run="run_..." strip="1,60,120" legs=true
 }
 ```
 
+## Blender
+
+The Blender adapter writes exactly the same run files, so every reader and every tool
+after the run works unchanged. The only difference is the launch.
+
+| mode | command | when |
+|---|---|---|
+| headless | `sonar_blender(blend="D:/scene.blend", body="Body", frames="1-48")` | saved file, reproducible, fastest |
+| live | `sonar_blender(live=True, frames="1-120", chunk_frames=10)` | the scene you have open; Blender's UI stays responsive between slices |
+
+`sonar_blender_scene` first prints objects, triangle counts and per-material triangle
+counts (useful to pick `skip`), armatures, frame range and actions.
+
+```json
+{
+  "engine": "blender",
+  "samples": 48,
+  "max_depth_mm": 24.36,
+  "clothVerts": 19256,
+  "events": { "enter": 161, "exit": 161 },
+  "detector": { "rate": 100.0, "deep_rate": 79.1 },
+  "worst": [{ "depth_mm": 24.4, "pos": [0.089, 0.738, -0.146],
+              "material": "Legs", "clothBone": "MIAg_l_2", "bodyBone": "l_thightwist1" }]
+}
+```
+
+Live mode needs the *MCP for Blender* add-on (`BlenderMCP`, socket `127.0.0.1:9876`);
+headless needs only `blender.exe`. Both modes give identical numbers on the same
+frames. Details, spec fields and the Blender-specific pitfalls:
+[`blender/README.md`](blender/README.md).
+
 ## Output format
 
 ```
@@ -132,6 +163,10 @@ Classes in the point cloud: `0` body, `1` measured meshes, `2` environment, `3` 
   legitimately probe into a neighbouring crease). 12 mm is the acceptance criterion (≥95 %),
   45 mm is informational and lower on thin limbs by design.
 
+The Blender adapter does the same with `mathutils.bvhtree.BVHTree`: nearest surface point,
+sign by the nearest triangle, deep points by the same 6-ray first-hit test, points written
+Y-up because Blender is Z-up.
+
 ## Limits
 
 - measures geometry, not appearance;
@@ -143,7 +178,8 @@ Classes in the point cloud: `0` body, `1` measured meshes, `2` environment, `3` 
   accessories out of the report;
 - thin parts (fingers) can miss the 45 mm self-test;
 - one body vs everything else; self-intersection of the same mesh is not detected yet;
-- Unity only (the file format is engine-agnostic; adapters are welcome).
+- Unity and Blender; the run format is engine-agnostic, so other adapters only need to
+  write the same files (`frames.csv`, `sonar.jsonl`, `pNNNN.bin`, `env.bin`, `summary.json`).
 
 ## Support
 
