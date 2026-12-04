@@ -140,12 +140,38 @@ frames. Details, spec fields and the Blender-specific pitfalls:
 <out>/
   frames.csv      per-sample aggregates
   sonar.jsonl     events: enter/exit, time, part, vertex, position, depth
-  pNNNN.bin       point cloud per sample (MIAS: x,y,z,depth,class)
+  pNNNN.bin       point cloud per sample (MIAS v2, see below)
   summary.json    totals, worst points, detector self-test
   cap/cNNNN.png   optional rendered frames, captured on the same sample
 ```
 
 Classes in the point cloud: `0` body, `1` measured meshes, `2` environment, `3` floor.
+
+### Point cloud channels (MIAS v2)
+
+`pNNNN.bin` starts with `MIAS`, version 2, then a string table and a channel
+table (`name, type, components`), then the per-point rows. Mandatory:
+`x,y,z` (f32), `depth` (f32, metres), `class` (i32). Everything else is a free
+channel, appended and never reordered, so a reader that does not know a channel
+skips it by its declared size:
+
+| channel | type | what it adds to the diagnosis |
+|---|---|---|
+| `color` | u8 ×4 | **true albedo**: material texture sampled at UV0 × tint |
+| `uv` | f32 ×2 | texture coordinate of the vertex |
+| `normal` | f32 ×3 | surface normal (world) |
+| `material`, `part`, `bone`, `vert` | i32 | which material/object/bone/vertex this point is |
+| `ud` | f32 | unsigned distance to the body surface (metres) |
+| `votes`, `rays` | i32 | how many of the 6 rays voted "inside" / hit the body at all |
+| `weight` | f32 | largest skin weight (how rigidly the vertex is bound) |
+| `speed` | f32 | vertex speed, m/s (dynamics) |
+| `frame`, `time` | i32 / f32 | frame index and sample time |
+| `nearMat`, `nearBone`, `nearTri` | i32 | body material/bone/triangle nearest to the point |
+
+So a "red hotspot" can be explained without a render: which garment material, which
+body bone it went into, how far, how confident the sign is, and whether a texture
+was actually at that spot. The viewer honours the channels out of the box
+(`--color` for albedo, `--chan ud|votes|speed|weight|nearTri` for any numeric channel).
 
 ## How it works
 

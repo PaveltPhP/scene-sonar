@@ -69,11 +69,38 @@ namespace SceneSonar
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         const string Fmt = "F4";
 
-        struct Pt { public Vector3 p; public float d; public int c; }
+        // Every point carries what may be needed to explain it: surface albedo,
+        // UV, normal, unsigned distance, ray votes, skin weight, speed, frame and
+        // the nearest body triangle. New channels are appended, never reordered.
+        struct Pt
+        {
+            public Vector3 p;
+            public Vector3 nrm;
+            public Vector2 uv;
+            public float d;
+            public float ud;
+            public float w;
+            public float spd;
+            public float t;
+            public int c;
+            public int mat;
+            public int part;
+            public int bone;
+            public int vert;
+            public int votes;
+            public int rays;
+            public int frame;
+            public int nearMat;
+            public int nearBone;
+            public int nearTri;
+            public Color32 col;
+        }
 
         struct Hit
         {
             public float depth;
+            public float ud;
+            public int votes;
             public Vector3 p;
             public string part;
             public string mat;
@@ -88,6 +115,11 @@ namespace SceneSonar
             public Mesh mesh;
             public string name;
             public string[] dom;
+            public string[] matOf;
+            public Color32[] colOf;
+            public Vector2[] uvOf;
+            public float[] wOf;
+            public Vector3[] prevPos;
             public bool failed;
         }
 
@@ -95,6 +127,12 @@ namespace SceneSonar
         SkinnedMeshRenderer _body;
         Mesh _bodyMesh;
         string[] _bodyDom;
+        string[] _bodyMatOf;
+        Color32[] _bodyColOf;
+        Vector2[] _bodyUv;
+        float[] _bodyW;
+        readonly List<string> _strs = new List<string>();
+        readonly Dictionary<string, int> _strDic = new Dictionary<string, int>();
         readonly List<Part> _parts = new List<Part>();
         readonly Dictionary<long, float> _prev = new Dictionary<long, float>(65536);
         readonly List<Hit> _top = new List<Hit>(8192);
@@ -210,7 +248,26 @@ namespace SceneSonar
                 if (filtered && !MatchesPart(r)) continue;
                 var p = new Part { r = r, name = r.name, mesh = new Mesh() };
                 var smr = r as SkinnedMeshRenderer;
-                if (smr != null && smr.sharedMesh != null) p.dom = Dominant(smr.sharedMesh, smr.bones);
+                if (smr != null && smr.sharedMesh != null)
+                {
+                    p.dom = Dominant(smr.sharedMesh, smr.bones);
+                    p.matOf = VertexMats(smr.sharedMesh, smr.sharedMaterials);
+                    p.colOf = SurfaceColors(smr.sharedMesh, smr.sharedMaterials);
+                    p.uvOf = smr.sharedMesh.uv;
+                    p.wOf = MaxWeights(smr.sharedMesh);
+                }
+                else
+                {
+                    var mf = r.GetComponent<MeshFilter>();
+                    var msh = mf != null ? mf.sharedMesh : null;
+                    if (msh != null)
+                    {
+                        p.matOf = VertexMats(msh, r.sharedMaterials);
+                        p.colOf = SurfaceColors(msh, r.sharedMaterials);
+                        p.uvOf = msh.uv;
+                        p.wOf = MaxWeights(msh);
+                    }
+                }
                 _parts.Add(p);
             }
             var names = new StringBuilder();
@@ -260,10 +317,142 @@ namespace SceneSonar
             return res;
         }
 
+        int StrId(string s)
+        {
+            if (string.IsNullOrEmpty(s)) s = "?";
+            if (_strDic.TryGetValue(s, out int i)) return i;
+            i = _strs.Count;
+            _strs.Add(s);
+            _strDic[s] = i;
+            return i;
+        }
+
+        /// <summary>Submesh material name per vertex (per-vertex material id).</summary>
+        static string[] VertexMats(Mesh mesh, Material[] mats)
+        {
+            if (mesh == null) return null;
+            var res = new string[mesh.vertexCount];
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                string nm = mats != null && s < mats.Length && mats[s] != null ? mats[s].name : "?";
+                int[] idx;
+                try { idx = mesh.GetIndices(s); } catch { continue; }
+                for (int k = 0; k < idx.Length; k++)
+                {
+                    int v = idx[k];
+                    if (v >= 0 && v < res.Length && res[v] == null) res[v] = nm;
+                }
+            }
+            return res;
+        }
+
+        /// <summary>Surface albedo: material color × texture sampled at UV0. The
+        /// texture is downscaled once through the GPU to 128×128 (works for
+        /// non-readable textures too) and sampled bilinearly.</summary>
+        static Color32[] SurfaceColors(Mesh mesh, Material[] mats)
+        {
+            if (mesh == null) return null;
+            var res = new Color32[mesh.vertexCount];
+            var uv = mesh.uv;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                Material mat = (mats != null && s < mats.Length) ? mats[s] : null;
+                Color32 tint = (mat != null) ? mat.color : new Color32(220, 220, 220, 255);
+                Color32[] tex = TexPixels(mat != null ? mat.mainTexture : null);
+                int[] idx;
+                try { idx = mesh.GetIndices(s); } catch { continue; }
+                for (int k = 0; k < idx.Length; k++)
+                {
+                    int v = idx[k];
+                    if (v < 0 || v >= res.Length) continue;
+                    Color32 c = tint;
+                    if (tex != null && uv != null && v < uv.Length)
+                    {
+                        Color32 a = SampleBilinear(tex, uv[v].x, uv[v].y);
+                        c = new Color32(
+                            (byte)(a.r * tint.r / 255),
+                            (byte)(a.g * tint.g / 255),
+                            (byte)(a.b * tint.b / 255),
+                            (byte)Mathf.Min(255, Mathf.Max(a.a, tint.a)));
+                    }
+                    res[v] = c;
+                }
+            }
+            return res;
+        }
+
+        static readonly Dictionary<Texture, Color32[]> _texPx = new Dictionary<Texture, Color32[]>();
+        const int TexSize = 128;
+
+        static Color32[] TexPixels(Texture tex)
+        {
+            if (tex == null) return null;
+            if (_texPx.TryGetValue(tex, out Color32[] cachedTex)) return cachedTex;
+            Color32[] px = null;
+            RenderTexture rt = null;
+            RenderTexture prev = RenderTexture.active;
+            try
+            {
+                rt = RenderTexture.GetTemporary(TexSize, TexSize, 0, RenderTextureFormat.ARGB32,
+                                                RenderTextureReadWrite.sRGB);
+                Graphics.Blit(tex, rt);
+                RenderTexture.active = rt;
+                var tmp = new Texture2D(TexSize, TexSize, TextureFormat.RGBA32, false, false);
+                tmp.ReadPixels(new Rect(0, 0, TexSize, TexSize), 0, 0, false);
+                tmp.Apply(false, false);
+                px = tmp.GetPixels32();
+                Destroy(tmp);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SceneSonar] texture '" + tex.name + "' not readable: " + e.Message);
+            }
+            finally
+            {
+                RenderTexture.active = prev;
+                if (rt != null) RenderTexture.ReleaseTemporary(rt);
+            }
+            _texPx[tex] = px;
+            return px;
+        }
+
+        static Color32 SampleBilinear(Color32[] px, float u, float v)
+        {
+            u -= Mathf.Floor(u); v -= Mathf.Floor(v);
+            float x = u * (TexSize - 1), y = v * (TexSize - 1);
+            int x0 = Mathf.Clamp((int)x, 0, TexSize - 1), y0 = Mathf.Clamp((int)y, 0, TexSize - 1);
+            int x1 = Mathf.Clamp(x0 + 1, 0, TexSize - 1), y1 = Mathf.Clamp(y0 + 1, 0, TexSize - 1);
+            float fx = x - x0, fy = y - y0;
+            Color32 a = px[y0 * TexSize + x0], b = px[y0 * TexSize + x1];
+            Color32 c = px[y1 * TexSize + x0], d = px[y1 * TexSize + x1];
+            float r = Mathf.Lerp(Mathf.Lerp(a.r, b.r, fx), Mathf.Lerp(c.r, d.r, fx), fy);
+            float g = Mathf.Lerp(Mathf.Lerp(a.g, b.g, fx), Mathf.Lerp(c.g, d.g, fx), fy);
+            float bl = Mathf.Lerp(Mathf.Lerp(a.b, b.b, fx), Mathf.Lerp(c.b, d.b, fx), fy);
+            return new Color32((byte)Mathf.Clamp(r, 0, 255), (byte)Mathf.Clamp(g, 0, 255),
+                               (byte)Mathf.Clamp(bl, 0, 255), 255);
+        }
+
+        /// <summary>Largest skin weight per vertex: 1 = rigidly bound to one bone.</summary>
+        static float[] MaxWeights(Mesh mesh)
+        {
+            if (mesh == null) return null;
+            var bw = mesh.boneWeights;
+            if (bw == null || bw.Length == 0 || bw.Length != mesh.vertexCount) return null;
+            var res = new float[bw.Length];
+            for (int i = 0; i < bw.Length; i++)
+            {
+                var w = bw[i];
+                res[i] = Mathf.Max(w.weight0, Mathf.Max(w.weight1, Mathf.Max(w.weight2, w.weight3)));
+            }
+            return res;
+        }
+
         void Sample()
         {
             _sample++;
             float t = Time.time;
+            _strs.Clear();
+            _strDic.Clear();
 
             if (_bodyMesh == null) _bodyMesh = new Mesh { name = "scenesonar_body" };
             _body.BakeMesh(_bodyMesh, false);
@@ -271,6 +460,14 @@ namespace SceneSonar
             var bn = _bodyMesh.normals;
             var btri = _bodyMesh.triangles;
             var bmat = _body.transform.localToWorldMatrix;
+            if (_bodyMatOf == null)
+            {
+                _bodyDom = Dominant(_body.sharedMesh, _body.bones);
+                _bodyMatOf = VertexMats(_bodyMesh, _body.sharedMaterials);
+                _bodyColOf = SurfaceColors(_bodyMesh, _body.sharedMaterials);
+                _bodyUv = _bodyMesh.uv;
+                _bodyW = MaxWeights(_bodyMesh);
+            }
 
             if (_ground < 0f)
             {
@@ -303,58 +500,112 @@ namespace SceneSonar
             var matNames = _body.sharedMaterials;
 
             var pos = new List<Vector3[]>(_parts.Count);
+            var norms = new List<Vector3[]>(_parts.Count);
             foreach (var p in _parts)
             {
-                if (p.failed) { pos.Add(null); continue; }
+                if (p.failed) { pos.Add(null); norms.Add(null); continue; }
                 try
                 {
                     if (p.r is SkinnedMeshRenderer smr) smr.BakeMesh(p.mesh, false);
                     else
                     {
                         var mf = p.r.GetComponent<MeshFilter>();
-                        if (mf == null || mf.sharedMesh == null) { p.failed = true; pos.Add(null); continue; }
+                        if (mf == null || mf.sharedMesh == null) { p.failed = true; pos.Add(null); norms.Add(null); continue; }
                         p.mesh = mf.sharedMesh;
                     }
                     var v = p.mesh.vertices;
+                    var nn = p.mesh.normals;
                     var m = p.r.transform.localToWorldMatrix;
                     var w = new Vector3[v.Length];
-                    for (int i = 0; i < v.Length; i++) w[i] = m.MultiplyPoint3x4(v[i]);
-                    pos.Add(w);
+                    var nw = new Vector3[v.Length];
+                    for (int i = 0; i < v.Length; i++)
+                    {
+                        w[i] = m.MultiplyPoint3x4(v[i]);
+                        nw[i] = i < nn.Length ? m.MultiplyVector(nn[i]).normalized : Vector3.up;
+                    }
+                    pos.Add(w); norms.Add(nw);
                 }
-                catch (Exception e) { p.failed = true; pos.Add(null); Debug.LogWarning("[SceneSonar] " + p.name + ": " + e.Message); }
+                catch (Exception e) { p.failed = true; pos.Add(null); norms.Add(null); Debug.LogWarning("[SceneSonar] " + p.name + ": " + e.Message); }
             }
 
             var pts = new List<Pt>(bv.Length / 5 + 8);
+            int partBody = StrId("body");
             for (int i = 0; i < bv.Length; i += 5)
-                pts.Add(new Pt { p = bmat.MultiplyPoint3x4(bv[i]), d = 0f, c = 0 });
+                pts.Add(new Pt
+                {
+                    p = bmat.MultiplyPoint3x4(bv[i]),
+                    nrm = i < bn.Length ? bmat.MultiplyVector(bn[i]).normalized : Vector3.up,
+                    uv = _bodyUv != null && i < _bodyUv.Length ? _bodyUv[i] : Vector2.zero,
+                    d = 0f, c = 0, ud = 0f,
+                    w = _bodyW != null && i < _bodyW.Length ? _bodyW[i] : 1f,
+                    spd = 0f, t = t,
+                    mat = StrId(_bodyMatOf != null && i < _bodyMatOf.Length ? _bodyMatOf[i] : "?"),
+                    part = partBody,
+                    bone = StrId(_bodyDom != null && i < _bodyDom.Length ? _bodyDom[i] : "?"),
+                    vert = i, votes = -1, rays = -1, frame = _frame,
+                    nearMat = -1, nearBone = -1, nearTri = -1,
+                    col = _bodyColOf != null && i < _bodyColOf.Length ? _bodyColOf[i] : new Color32(200, 200, 200, 255)
+                });
 
             int inside15 = 0, over3 = 0, over8 = 0, total = 0;
             double sumDepth = 0; int nDepth = 0;
             float sampleMax = 0f;
 
+            var dt = Mathf.Max(1e-4f, Time.deltaTime);
             for (int pi = 0; pi < _parts.Count; pi++)
             {
                 var part = _parts[pi];
                 var arr = pos[pi];
+                var nrmArr = norms[pi];
                 if (arr == null) continue;
                 total += arr.Length;
 
                 for (int i = 0; i < arr.Length; i++)
                 {
                     Vector3 p = arr[i];
+                    Vector3 pn = nrmArr != null && i < nrmArr.Length ? nrmArr[i] : Vector3.up;
+                    Vector2 puv = part.uvOf != null && i < part.uvOf.Length ? part.uvOf[i] : Vector2.zero;
+                    float pw = part.wOf != null && i < part.wOf.Length ? part.wOf[i] : 1f;
+                    float pspd = part.prevPos != null && i < part.prevPos.Length ? (p - part.prevPos[i]).magnitude / dt : 0f;
+                    string cmatN = part.matOf != null && i < part.matOf.Length && part.matOf[i] != null ? part.matOf[i] : "?";
+                    string cboneN = part.dom != null && i < part.dom.Length && part.dom[i] != null ? part.dom[i] : "?";
+                    Color32 ccol = part.colOf != null && i < part.colOf.Length ? part.colOf[i] : new Color32(200, 200, 200, 255);
                     if (!grid.Nearest(p, out Vector3 cp, out Vector3 nn, out float ud))
-                    { _skipped++; pts.Add(new Pt { p = p, d = 0f, c = 1 }); continue; }
+                    {
+                        _skipped++;
+                        pts.Add(new Pt
+                        {
+                            p = p, nrm = pn, uv = puv, d = 0f, c = 1, ud = 0f, w = pw, spd = pspd, t = t,
+                            mat = StrId(cmatN), part = StrId(part.name), bone = StrId(cboneN), vert = i,
+                            votes = -1, rays = -1, frame = _frame, nearMat = -1, nearBone = -1, nearTri = -1,
+                            col = ccol
+                        });
+                        continue;
+                    }
 
                     float signed = Vector3.Dot(p - cp, nn);
                     float depth = signed < 0f ? -signed : 0f;
+                    int votes = -1, rays = -1;
 
                     if (depth > 0.003f && ud > NearLimit)
                     {
-                        if (grid.Inside6(p)) { depth = ud; _deepHits++; }
+                        votes = grid.Inside6Votes(p, out rays);
+                        if (rays > 0 && votes * 2 > rays) { depth = ud; _deepHits++; }
                         else { depth = 0f; _farHits++; }
                     }
 
-                    pts.Add(new Pt { p = p, d = depth, c = 1 });
+                    string nearMatN = grid.LastMat >= 0 && matNames != null && grid.LastMat < matNames.Length &&
+                                      matNames[grid.LastMat] != null ? matNames[grid.LastMat].name : "?";
+                    pts.Add(new Pt
+                    {
+                        p = p, nrm = pn, uv = puv, d = depth, c = 1, ud = ud, w = pw, spd = pspd, t = t,
+                        mat = StrId(cmatN), part = StrId(part.name), bone = StrId(cboneN), vert = i,
+                        votes = votes, rays = rays, frame = _frame,
+                        nearMat = grid.LastMat >= 0 ? StrId(nearMatN) : -1,
+                        nearBone = grid.LastBone != "?" ? StrId(grid.LastBone) : -1,
+                        nearTri = grid.LastTri,
+                        col = ccol
+                    });
 
                     if (depth > 0.0015f) { inside15++; sumDepth += depth; nDepth++; }
                     if (depth > 0.003f)
@@ -364,7 +615,7 @@ namespace SceneSonar
                                      ? matNames[grid.LastMat].name : "?";
                         _top.Add(new Hit
                         {
-                            depth = depth, p = p, part = part.name, idx = i, mat = mat,
+                            depth = depth, ud = ud, votes = votes, p = p, part = part.name, idx = i, mat = mat,
                             clothBone = part.dom != null && i < part.dom.Length ? part.dom[i] : "?",
                             bodyBone = grid.LastBone
                         });
@@ -386,6 +637,7 @@ namespace SceneSonar
                 // crease and fail even though the detector is right.
                 if (needleTest && i % 997 == 0 && depth < 0.001f && ud < 0.020f) Needle(grid, cp, nn);
                 }
+                part.prevPos = arr;
             }
             _total = total;
 
@@ -511,21 +763,65 @@ namespace SceneSonar
             RenderTexture.ReleaseTemporary(rt);
         }
 
-        static void WriteCloud(string path, List<Pt> pts)
+        /// <summary>MIAS v2: channel table + string table, so every point can carry
+        /// data beyond x,y,z,depth,class: albedo, UV, normal, unsigned distance,
+        /// ray votes, skin weight, speed, frame, nearest body triangle. Readers that
+        /// do not know a channel skip it by its declared size; new channels are
+        /// appended, never reordered.</summary>
+        void WriteCloud(string path, List<Pt> pts)
         {
             using (var fs = File.Create(path))
             using (var bw = new BinaryWriter(fs))
             {
                 bw.Write(Encoding.ASCII.GetBytes("MIAS"));
-                bw.Write(1);
+                bw.Write(2);
                 bw.Write(pts.Count);
+                bw.Write(22);                 // channels
+                bw.Write(_strs.Count);
+                var u8 = new UTF8Encoding(false);
+                foreach (var s in _strs) { var b = u8.GetBytes(s); bw.Write(b.Length); bw.Write(b); }
+                WriteChan(bw, "x", 0, 1);
+                WriteChan(bw, "y", 0, 1);
+                WriteChan(bw, "z", 0, 1);
+                WriteChan(bw, "depth", 0, 1);
+                WriteChan(bw, "class", 1, 1);
+                WriteChan(bw, "color", 2, 4);
+                WriteChan(bw, "material", 1, 1);
+                WriteChan(bw, "part", 1, 1);
+                WriteChan(bw, "bone", 1, 1);
+                WriteChan(bw, "vert", 1, 1);
+                WriteChan(bw, "uv", 0, 2);
+                WriteChan(bw, "normal", 0, 3);
+                WriteChan(bw, "ud", 0, 1);
+                WriteChan(bw, "votes", 1, 1);
+                WriteChan(bw, "rays", 1, 1);
+                WriteChan(bw, "weight", 0, 1);
+                WriteChan(bw, "speed", 0, 1);
+                WriteChan(bw, "frame", 1, 1);
+                WriteChan(bw, "time", 0, 1);
+                WriteChan(bw, "nearMat", 1, 1);
+                WriteChan(bw, "nearBone", 1, 1);
+                WriteChan(bw, "nearTri", 1, 1);
                 for (int i = 0; i < pts.Count; i++)
                 {
                     var p = pts[i];
                     bw.Write(p.p.x); bw.Write(p.p.y); bw.Write(p.p.z);
                     bw.Write(p.d); bw.Write(p.c);
+                    bw.Write(p.col.r); bw.Write(p.col.g); bw.Write(p.col.b); bw.Write(p.col.a);
+                    bw.Write(p.mat); bw.Write(p.part); bw.Write(p.bone); bw.Write(p.vert);
+                    bw.Write(p.uv.x); bw.Write(p.uv.y);
+                    bw.Write(p.nrm.x); bw.Write(p.nrm.y); bw.Write(p.nrm.z);
+                    bw.Write(p.ud); bw.Write(p.votes); bw.Write(p.rays);
+                    bw.Write(p.w); bw.Write(p.spd); bw.Write(p.frame); bw.Write(p.t);
+                    bw.Write(p.nearMat); bw.Write(p.nearBone); bw.Write(p.nearTri);
                 }
             }
+        }
+
+        static void WriteChan(BinaryWriter bw, string name, int type, int comps)
+        {
+            var b = Encoding.ASCII.GetBytes(name);
+            bw.Write(b.Length); bw.Write(b); bw.Write(type); bw.Write(comps);
         }
 
         public void RequestFinish() { Finish("requested"); }
@@ -564,12 +860,18 @@ namespace SceneSonar
                     first = false;
                     sb.Append('"').Append(kv.Key).Append("\": ").Append(kv.Value);
                 }
-                sb.Append("},\n  \"worst\": [\n");
+                sb.Append("},\n");
+                sb.Append("  \"colorSource\": \"albedo:texture(uv)*tint\",\n");
+                sb.Append("  \"channels\": [\"x\",\"y\",\"z\",\"depth\",\"class\",\"color\",\"material\",\"part\",\"bone\",\"vert\",")
+                  .Append("\"uv\",\"normal\",\"ud\",\"votes\",\"rays\",\"weight\",\"speed\",\"frame\",\"time\",\"nearMat\",\"nearBone\",\"nearTri\"],\n");
+                sb.Append("  \"worst\": [\n");
                 int n = Mathf.Min(15, _top.Count);
                 for (int i = 0; i < n; i++)
                 {
                     var h = _top[i];
                     sb.Append("    {\"depth_mm\": ").Append((h.depth * 1000f).ToString("F1", Inv))
+                      .Append(", \"ud_mm\": ").Append((h.ud * 1000f).ToString("F1", Inv))
+                      .Append(", \"votes\": ").Append(h.votes)
                       .Append(", \"part\": \"").Append(h.part).Append("#").Append(h.idx)
                       .Append("\", \"pos\": [").Append(h.p.x.ToString("F3", Inv)).Append(", ")
                       .Append(h.p.y.ToString("F3", Inv)).Append(", ").Append(h.p.z.ToString("F3", Inv))
@@ -607,6 +909,7 @@ namespace SceneSonar
             public readonly Vector3[] WorldNormals;
             public int LastMat { get; private set; }
             public string LastBone { get; private set; }
+            public int LastTri { get; private set; }
 
             public FastGrid(Vector3[] verts, int[] tris, Vector3[] normals, Matrix4x4 m, float cell,
                             int[] subOf, string[] bodyDom, bool[] skipSub)
@@ -690,7 +993,7 @@ namespace SceneSonar
 
             public bool Nearest(Vector3 p, out Vector3 cpt, out Vector3 n, out float dist)
             {
-                cpt = Vector3.zero; n = Vector3.up; dist = 0f; LastMat = -1; LastBone = "?";
+                cpt = Vector3.zero; n = Vector3.up; dist = 0f; LastMat = -1; LastBone = "?"; LastTri = -1;
                 int cx = Mathf.FloorToInt((p.x - _org.x) / _cell);
                 int cy = Mathf.FloorToInt((p.y - _org.y) / _cell);
                 int cz = Mathf.FloorToInt((p.z - _org.z) / _cell);
@@ -741,6 +1044,7 @@ namespace SceneSonar
                 cpt = bestCp;
                 dist = Mathf.Sqrt(best);
                 LastMat = _sub[bestTri];
+                LastTri = bestTri;
                 LastBone = (_bodyDom != null && _i0[bestTri] >= 0 && _i0[bestTri] < _bodyDom.Length &&
                             _bodyDom[_i0[bestTri]] != null) ? _bodyDom[_i0[bestTri]] : "?";
                 return true;
@@ -749,17 +1053,26 @@ namespace SceneSonar
             /// <summary>Inside test that does not require a watertight mesh: six rays,
             /// look at the orientation of the FIRST hit (front face = outside, back
             /// face = inside), majority vote. A body built from separate open shells
-            /// breaks parity counting, but first-hit orientation still works.</summary>
+            /// breaks parity counting, but first-hit orientation still works.
+            /// Inside6Votes also reports how many rays hit at all, so a marginal
+            /// verdict can be filtered out from the cloud.</summary>
             public bool Inside6(Vector3 p)
             {
-                int inside = 0, total = 0;
+                int v = Inside6Votes(p, out int rays);
+                return rays > 0 && v * 2 > rays;
+            }
+
+            public int Inside6Votes(Vector3 p, out int rays)
+            {
+                int inside = 0;
+                rays = 0;
                 for (int axis = 0; axis < 3; axis++)
                     for (int s = 0; s < 2; s++)
                     {
                         bool inSide;
-                        if (FirstHit(p, axis, s == 0 ? 1 : -1, out inSide)) { total++; if (inSide) inside++; }
+                        if (FirstHit(p, axis, s == 0 ? 1 : -1, out inSide)) { rays++; if (inSide) inside++; }
                     }
-                return total > 0 && inside * 2 > total;
+                return inside;
             }
 
             bool FirstHit(Vector3 p, int axis, int sgn, out bool inSide)

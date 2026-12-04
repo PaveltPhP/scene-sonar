@@ -25,6 +25,17 @@ from PIL import Image, ImageDraw
 import scenesonar_labeltext as labeltext
 
 DT = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("d", "<f4"), ("c", "<i4")])
+
+# MIAS v2: the writer declares its own channel table; the reader takes everything
+# it announces and renames depth/class to the usual d/c names. Unknown channels
+# are read too (the size is known from the type), so new data never breaks it.
+_CH_TYPES = {0: "<f4", 1: "<i4", 2: "u1", 3: "<i2"}
+LAST_STRINGS = []       # string table of the last v2 cloud read
+
+
+def _read_str(f):
+    (ln,) = struct.unpack("<i", f.read(4))
+    return f.read(max(0, ln)).decode("utf-8", "replace")
 PX = 0.002          # 2 mm per pixel
 BG = (14, 16, 20)
 BODY = (150, 156, 168)
@@ -41,8 +52,25 @@ def load(path):
         if magic != b"MIAS":
             raise SystemExit("not a MIAS cloud: " + path)
         ver, n = struct.unpack("<ii", f.read(8))
-        a = np.fromfile(f, dtype=DT, count=n)
-    return a
+        if ver == 1:
+            return np.fromfile(f, dtype=DT, count=n)
+
+        nchan, nstr = struct.unpack("<ii", f.read(8))
+        strings = [_read_str(f) for _ in range(nstr)]
+        global LAST_STRINGS
+        LAST_STRINGS = strings
+        chans = []
+        for _ in range(nchan):
+            name = _read_str(f)
+            typ, comp = struct.unpack("<ii", f.read(8))
+            chans.append((name, typ, comp))
+
+        fields = []
+        for name, typ, comp in chans:
+            fname = {"depth": "d", "class": "c"}.get(name, name)
+            dt = _CH_TYPES.get(typ, "<f4")
+            fields.append((fname, dt) if comp == 1 else (fname, dt, (comp,)))
+        return np.fromfile(f, dtype=np.dtype(fields), count=n)
 
 
 def depth_color(d):
