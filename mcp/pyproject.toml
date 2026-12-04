@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "scenesonar-mcp"
 version = "0.2.2"
-description = "SceneSonar MCP - geometry telemetry for AI agents in Unity and Blender"
+description = "SceneSonar MCP - geometry telemetry for AI agents in Unity and Blender. MIAS v2 point clouds carry depth, true albedo, UV, normals, ray confidence and the nearest body part."
 readme = "README.md"
 requires-python = ">=3.9"
 authors = [{ name = "PaveltPhP" }]

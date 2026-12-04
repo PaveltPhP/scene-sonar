@@ -7,6 +7,12 @@ It measures, per frame, where one mesh is relative to another (penetration depth
 contacts) and returns counts, an event stream and point-cloud images. This is touch, not
 sight: it answers *where* and *when*, not *how it looks*.
 
+Point clouds are **MIAS v2**: a declared channel table, so a point carries more than
+`x,y,z,depth,class`. Unity writes surface albedo (texture × tint), UV, normal, unsigned
+distance to the body, ray-vote confidence, skin weight, speed, frame/time and the nearest
+body material/bone/triangle. `sonar_view` colours by albedo (`--color`) or by any numeric
+channel (`--chan ud|votes|speed|weight|nearTri|...`).
+
 ## Install
 
 ```

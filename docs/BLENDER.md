@@ -91,7 +91,8 @@ Identical to the Unity adapter, so the readers are shared:
 ```
 frames.csv     sample,frame,time,clothVerts,inside15,over3,over8,maxDepthMM,meanInsideMM,...
 sonar.jsonl    {"ev":"enter"|"exit","t":..,"sample":..,"part":..,"idx":..,"x","y","z","depth_mm"}
-pNNNN.bin      MIAS point cloud: header "MIAS", version 1, count, then x,y,z,depth,class
+pNNNN.bin      MIAS cloud: header "MIAS", version 1, count, then x,y,z,depth,class
+               (Unity writes version 2 with a channel table; readers accept both)
 env.bin        environment: class 2 = room, class 3 = floor
 summary.json   totals, events, needle, worst points, materials, body/probes
 progress.json  live mode: state, sample, frame, frames_total

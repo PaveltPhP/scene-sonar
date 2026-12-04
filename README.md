@@ -34,7 +34,11 @@ skin mesh ─┘                        │
 - **when** it starts and **whether it resolves** — not just "it clips now";
 - the class of bugs the physics engine cannot see: proxy colliders smaller than the mesh.
 
-It does **not** see materials, lighting, hair alpha, or whether something "looks right".
+It does **not** judge appearance — no lighting, no shader effects, no "looks right".
+But every point does know its **surface albedo** (texture sampled at UV0 × material
+tint), its material, UV, normal, unsigned distance to the body, ray-vote confidence
+and the nearest body triangle. So "red hotspot" has an address and a colour, not
+just a number.
 
 ## Install
 
